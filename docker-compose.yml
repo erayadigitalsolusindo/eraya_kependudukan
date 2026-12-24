@@ -1,0 +1,54 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: era
+      POSTGRES_PASSWORD: era
+      POSTGRES_DB: erakependudukan
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U era -d erakependudukan"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6380:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # PDF surat (Chromium headless). Opsional: tanpa ini tombol "Unduh PDF" memberi petunjuk memakai Cetak browser.
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    ports: ["3010:3000"]
+    profiles: ["pdf", "full"]
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://era_app:era_app@postgres:5432/erakependudukan?sslmode=disable
+      MIGRATE_DATABASE_URL: postgres://era:era@postgres:5432/erakependudukan?sslmode=disable
+      GOTENBERG_URL: http://gotenberg:3000
+      # Kunci induk enkripsi data sensitif; setel DATA_KEY di .env untuk produksi. JANGAN diganti setelah ada data (tidak bisa dibuka lagi).
+      DATA_KEY: ${DATA_KEY:-kunci-data-dev-ganti-di-produksi}
+      REDIS_URL: redis://redis:6379/0
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    profiles: ["full"]
+
+  web:
+    build: ./frontend
+    ports: ["5173:80"]
+    depends_on: [api]
+    profiles: ["full"]
+
+volumes:
+  pgdata:
+  redisdata:
